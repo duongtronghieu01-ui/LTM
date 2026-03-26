@@ -48,8 +48,6 @@ public class MailServer {
                     } else {
                         System.out.println("Auto reply DISABLED.");
                     }
-
-                    // ✅ trả response
                     out.writeObject("CONFIG_UPDATED");
                 }
 
@@ -73,7 +71,6 @@ public class MailServer {
                         out.writeObject("FAILED");
                     }
                 }
-
                 socket.close();
                 System.out.println("Request completed.\n");
             }

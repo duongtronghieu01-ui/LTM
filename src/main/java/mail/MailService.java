@@ -14,19 +14,20 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import utils.FileLogger;
 
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 public class MailService {
-
+    private boolean isValidEmail(String email) {
+        return email.matches("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+$");
+    }
     private static final String SYSTEM_EMAIL    = "mangoisme03@gmail.com";
     private static final String SYSTEM_PASSWORD = "ecejffzypkzvymwn";
-
     // Scheduler dùng cho hẹn giờ gửi
     private static final ScheduledExecutorService SCHEDULER =
             Executors.newScheduledThreadPool(4);
-
     // ================= SEND MAIL =================
     public static boolean sendMail(String to,
                                    String subject,
@@ -34,16 +35,15 @@ public class MailService {
                                    List<String> attachments) {
         try {
             if (to == null || to.trim().isEmpty()) {
-                System.out.println("❌ Email rỗng → bỏ qua");
+                System.out.println(" Email rỗng → bỏ qua");
                 return false;
             }
-
             Properties props = new Properties();
-            props.put("mail.smtp.host",            "smtp.gmail.com");
-            props.put("mail.smtp.port",            "587");
-            props.put("mail.smtp.auth",            "true");
-            props.put("mail.smtp.starttls.enable", "true");
-            props.put("mail.smtp.ssl.trust",       "*");
+            props.put("mail.smtp.host","smtp.gmail.com");
+            props.put("mail.smtp.port","587");
+            props.put("mail.smtp.auth","true");
+            props.put("mail.smtp.starttls.enable","true");
+            props.put("mail.smtp.ssl.trust","*");
 
             Session session = Session.getInstance(props, new Authenticator() {
                 protected PasswordAuthentication getPasswordAuthentication() {
@@ -56,7 +56,7 @@ public class MailService {
 
             InternetAddress[] addresses = InternetAddress.parse(to, true);
             if (addresses.length == 0) {
-                System.out.println("❌ Email không hợp lệ: " + to);
+                System.out.println(" Email không hợp lệ: " + to);
                 return false;
             }
 
@@ -81,7 +81,7 @@ public class MailService {
                             ap.attachFile(file);
                             multipart.addBodyPart(ap);
                         } else {
-                            System.out.println("⚠ File không tồn tại: " + path);
+                            System.out.println("File không tồn tại: " + path);
                         }
                     }
                 }
@@ -89,16 +89,24 @@ public class MailService {
 
             message.setContent(multipart);
             Transport.send(message);
-            return true;
 
+            String successMsg = "SUCCESS: " + to;
+            System.out.println(" " + successMsg);
+            FileLogger.log(successMsg);
+
+            return true;
         } catch (SendFailedException e) {
-            System.out.println("❌ Sai địa chỉ: " + to);
-        } catch (Exception e) {
-            System.out.println("❌ Lỗi gửi: " + to + " | " + e.getMessage());
+            String msg = "INVALID EMAIL: " + to + " | " + e.getMessage();
+            System.out.println("" + msg);
+            FileLogger.log(msg);
+        }
+        catch (Exception e) {
+            String msg = "MAIL ERROR: " + to + " | " + e.getMessage();
+            System.out.println(" " + msg);
+            FileLogger.log(msg);
         }
         return false;
     }
-
     // ================= GỬI CÓ HẸN GIỜ =================
     public static void sendMailWithDelay(String to,
                                          String subject,
@@ -109,8 +117,8 @@ public class MailService {
 
         SCHEDULER.schedule(() -> {
             boolean ok = sendMail(to, subject, content, attachments);
-            if (ok) System.out.println("[Scheduler] ✅ Đã gửi: " + to);
-            else    System.out.println("[Scheduler] ❌ Thất bại: " + to);
+            if (ok) System.out.println("[Scheduler] Đã gửi: " + to);
+            else    System.out.println("[Scheduler] Thất bại: " + to);
         }, delaySeconds, TimeUnit.SECONDS);
     }
 
@@ -135,7 +143,7 @@ public class MailService {
         System.out.println("📨 Total emails: " + emails.size());
 
         if (emails.isEmpty()) {
-            System.out.println("❌ Không có email để gửi");
+            System.out.println("Không có email để gửi");
             return false;
         }
 
@@ -168,7 +176,7 @@ public class MailService {
 
             for (String email : emails) {
                 if (email == null || email.trim().isEmpty()) {
-                    System.out.println("❌ Skip email rỗng");
+                    System.out.println("Skip email rỗng");
                     continue;
                 }
 
@@ -182,8 +190,13 @@ public class MailService {
                             req.getContent(),
                             req.getAttachmentPaths()
                     );
-                    if (ok) System.out.println("✅ Sent to: " + finalEmail);
-                    else    System.out.println("❌ Failed: " + finalEmail);
+                    if (ok) {
+                        System.out.println("Sent to: " + finalEmail);
+                    } else {
+                        String msg = "FAILED: " + finalEmail;
+                        System.out.println("" + msg);
+                        FileLogger.log(msg);
+                    }
                     return ok;
                 }));
             }
@@ -211,24 +224,62 @@ public class MailService {
 
     // ================= READ EXCEL =================
     public List<String> readEmails(String filePath) {
-        List<String> emails = new ArrayList<>();
-        try {
-            FileInputStream fis = new FileInputStream(filePath);
-            Workbook workbook   = new XSSFWorkbook(fis);
-            Sheet sheet         = workbook.getSheetAt(0);
+        List<String> validEmails = new ArrayList<>();
+        java.util.Set<String> uniqueEmails = new java.util.HashSet<>();
+
+        int total = 0;
+        int invalid = 0;
+        int duplicate = 0;
+
+        try (FileInputStream fis = new FileInputStream(filePath);
+             Workbook workbook = new XSSFWorkbook(fis)) {
+
+            Sheet sheet = workbook.getSheetAt(0);
 
             for (Row row : sheet) {
-                if (row.getRowNum() == 0) continue;
+                if (row.getRowNum() == 0) continue; // bỏ header
+
                 Cell cell = row.getCell(0);
-                if (cell != null && cell.getCellType() == CellType.STRING) {
-                    String email = cell.getStringCellValue().trim();
-                    if (!email.isEmpty()) emails.add(email);
+                if (cell == null) continue;
+
+                String email = cell.toString().trim();
+                total++;
+
+                // bỏ rỗng
+                if (email.isEmpty()) continue;
+                // validate email
+                if (!isValidEmail(email)) {
+                    String msg = "INVALID (Excel): " + email;
+                    System.out.println(" " + msg);
+                    FileLogger.log(msg);
+                    invalid++;
+                    continue;
                 }
+                // lọc trùng
+                if (!uniqueEmails.add(email)) {
+                    String msg = "DUPLICATE (Excel): " + email;
+                    System.out.println("⚠ " + msg);
+                    FileLogger.log(msg);
+                    duplicate++;
+                    continue;
+                }
+                // hợp lệ
+                validEmails.add(email);
             }
-            workbook.close();
         } catch (Exception e) {
-            System.out.println("❌ Lỗi đọc Excel: " + e.getMessage());
+            System.out.println("Lỗi đọc Excel: " + e.getMessage());
         }
-        return emails;
+        System.out.println("\nExcel Summary:");
+        System.out.println("Total: " + total);
+        System.out.println("Valid: " + validEmails.size());
+        System.out.println("Invalid: " + invalid);
+        System.out.println("Duplicate: " + duplicate);
+        String summary = "Excel Summary → Total: " + total
+                + " | Valid: " + validEmails.size()
+                + " | Invalid: " + invalid
+                + " | Duplicate: " + duplicate;
+
+        FileLogger.log(summary);
+        return validEmails;
     }
 }

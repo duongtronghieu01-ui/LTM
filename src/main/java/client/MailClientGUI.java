@@ -29,6 +29,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.List;
 import java.util.ArrayList;
+import utils.FileLogger;
 
 public class MailClientGUI extends Application {
 
@@ -437,7 +438,6 @@ public class MailClientGUI extends Application {
             btnSend.setText("Đang gửi...");
             progressBar.setVisible(true); progressBar.setProgress(-1);
             sendStatus.setText("");
-
             // Tính delay
             final long   delaySeconds;
             final String scheduledLabel;
@@ -540,30 +540,26 @@ public class MailClientGUI extends Application {
         histScroll.setFitToWidth(true); histScroll.setPrefHeight(140);
         histScroll.setStyle("-fx-background:transparent; -fx-background-color:transparent; -fx-border-color:transparent;");
         historyCard.getChildren().addAll(histHeader, histScroll);
-
         // ══════════════════════════════
         // ROOT
-        // ══════════════════════════════
         VBox content = new VBox(16, composeCard, scheduleCard, autoReplyCard, sendBox, historyCard);
         content.setPadding(new Insets(20));
         content.setStyle("-fx-background-color:" + BG + ";");
-
         ScrollPane root = new ScrollPane(content);
         root.setFitToWidth(true);
         root.setStyle("-fx-background-color:" + BG + "; -fx-border-color:transparent;");
-
         BorderPane base = new BorderPane();
-        base.setTop(header); base.setCenter(root);
+        base.setTop(header);
+        base.setCenter(root);
         base.setStyle("-fx-background-color:" + BG + ";");
-
         Scene scene = new Scene(base, 500, 700);
         stage.setTitle("Auto Mailer");
         stage.setScene(scene); stage.show();
     }
-
     // ══════════════════════════════
     // HELPERS
     // ══════════════════════════════
+
     private void addHistory(String to, String subject, String scheduleLabel) {
         historyList.getChildren().removeIf(
                 n -> n instanceof Label && ((Label) n).getText().equals("Chưa có email nào được gửi."));
